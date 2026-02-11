@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>CUMA LAPOR – Infrastruktur PALI</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        body { margin:0; font-family:'Segoe UI', sans-serif; background:#f1f5f9; }
+        #map { width:100%; height:50vh; z-index: 1; }
+        .panel {
+            background:#ffffff;
+            border-radius:30px 30px 0 0;
+            margin-top:-30px;
+            padding:20px;
+            position: relative;
+            z-index: 10;
+            box-shadow: 0 -10px 25px rgba(0,0,0,0.1);
+        }
+        .card { padding:12px; border-radius:16px; margin-bottom:10px; background:#fff; border-left:6px solid; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .jalan { border-color:#dc2626; }
+        .sinyal { border-color:#f59e0b; }
+        .instruction { font-size: 12px; color: #1e88e5; font-weight: bold; text-align: center; margin-bottom: 10px; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+    </style>
+</head>
+
+<body>
+
+<header class="bg-gradient-to-r from-blue-800 to-blue-500 text-white p-5 text-center font-bold shadow-lg">
+    📍 CUMA LAPOR – PALI
+</header>
+
+<div class="instruction">👆 Klik pada peta untuk memilih lokasi laporan</div>
+<div id="map"></div>
+
+<div class="panel">
+    <div class="bg-blue-50 p-4 rounded-2xl mb-6 border border-blue-100">
+        <h3 class="text-blue-900 font-bold mb-3 italic">📝 Kirim Laporan Baru</h3>
+        <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-2">
+                <input type="text" id="latInput" placeholder="Latitude" class="bg-white p-2 rounded-lg text-xs border-none" readonly>
+                <input type="text" id="lngInput" placeholder="Longitude" class="bg-white p-2 rounded-lg text-xs border-none" readonly>
+            </div>
+            <select id="katInput" class="w-full p-2 rounded-lg text-sm border-none shadow-sm">
+                <option value="Jalan Rusak">🚧 Jalan Rusak</option>
+                <option value="Sinyal Lemah">📡 Sinyal Lemah</option>
+            </select>
+            <input type="text" id="desInput" placeholder="Nama Desa/Kecamatan" class="w-full p-2 rounded-lg text-sm border-none shadow-sm">
+            <textarea id="msgInput" placeholder="Detail masalah..." class="w-full p-2 rounded-lg text-sm border-none shadow-sm"></textarea>
+            <button onclick="tambahLaporan()" class="w-full bg-blue-600 text-white py-3 rounded-xl font-bold shadow-md active:bg-blue-800 transition">KIRIM LAPORAN</button>
+        </div>
+    </div>
+
+    <h3 class="font-bold text-slate-800 mb-3 uppercase text-xs tracking-widest">📋 Laporan Terkini</h3>
+    <div id="feedLaporan">
+        </div>
+
+    <div class="text-center text-[10px] text-slate-400 mt-5 uppercase tracking-tighter">
+        Aplikasi Pemantauan Ketimpangan Infrastruktur PALI
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    // 1. Inisialisasi Peta (Koordinat PALI)
+    const map = L.map('map').setView([-3.2416, 104.0015], 11);
+    
+    // Gunakan Satelit Esri agar realistis
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri'
+    }).addTo(map);
+
+    // Tambahkan Layer Jalan agar nama daerah terlihat
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png').addTo(map);
+
+    let tempMarker = null;
+    const markerGroup = L.layerGroup().addTo(map);
+
+    // 2. Fungsi Klik Peta untuk Pilih Wilayah
+    map.on('click', function(e) {
+        const { lat, lng } = e.latlng;
+        document.getElementById('latInput').value = lat.toFixed(5);
+        document.getElementById('lngInput').value = lng.toFixed(5);
+
+        if (tempMarker) map.removeLayer(tempMarker);
+        tempMarker = L.marker([lat, lng], { draggable: false }).addTo(map)
+            .bindPopup("Lokasi Terpilih").openPopup();
+    });
+
+    // 3. Data Awal
+    let listLaporan = [
+        { lat: -3.235, lng: 104.015, kat: "Jalan Rusak", desa: "Desa Talang Bulang", msg: "Aspal berlubang & tergenang" },
+        { lat: -3.270, lng: 104.050, kat: "Sinyal Lemah", desa: "Kecamatan Abab", msg: "Internet sering hilang" }
+    ];
+
+    function renderLaporan() {
+        const feed = document.getElementById('feedLaporan');
+        feed.innerHTML = '';
+        markerGroup.clearLayers();
+
+        listLaporan.forEach((item, index) => {
+            const color = item.kat === "Jalan Rusak" ? "#dc2626" : "#f59e0b";
+            const typeClass = item.kat === "Jalan Rusak" ? "jalan" : "sinyal";
+
+            // Marker di Peta
+            L.circleMarker([item.lat, item.lng], {
+                radius: 8,
+                fillColor: color,
+                color: "#fff",
+                weight: 2,
+                opacity: 1,
+                fillOpacity: 0.8
+            }).addTo(markerGroup).bindPopup(`<b>${item.kat}</b><br>${item.desa}`);
+
+            // Card di List
+            feed.innerHTML += `
+                <div class="card ${typeClass}">
+                    <span class="text-[10px] font-bold uppercase" style="color:${color}">${item.kat === "Jalan Rusak" ? '🚧' : '📡'} ${item.kat}</span><br>
+                    <b class="text-sm">${item.desa}</b><br>
+                    <span class="text-xs text-slate-500">${item.msg}</span>
+                </div>
+            `;
+        });
+    }
+
+    // 4. Fungsi Tambah Laporan
+    function tambahLaporan() {
+        const lat = document.getElementById('latInput').value;
+        const lng = document.getElementById('lngInput').value;
+        const kat = document.getElementById('katInput').value;
+        const desa = document.getElementById('desInput').value;
+        const msg = document.getElementById('msgInput').value;
+
+        if (!lat || !desa) {
+            alert("Silakan klik peta untuk pilih lokasi dan isi nama desa!");
+            return;
+        }
+
+        listLaporan.unshift({ lat, lng, kat, desa, msg });
+        renderLaporan();
+
+        // Reset Form
+        document.getElementById('desInput').value = '';
+        document.getElementById('msgInput').value = '';
+        if (tempMarker) map.removeLayer(tempMarker);
+        
+        alert("Laporan berhasil dikirim!");
+    }
+
+    renderLaporan();
+</script>
+
+</body>
+</html>
